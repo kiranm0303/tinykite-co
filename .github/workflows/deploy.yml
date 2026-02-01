@@ -1,0 +1,68 @@
+name: deploy-backend
+
+on:
+  push:
+    branches: [kiran/infra-code] # must match terraform var github_branch
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-west-2
+  ECR_REPOSITORY: tinykite-backend
+  ECS_CLUSTER: tinykite-backend-cluster
+  ECS_SERVICE: tinykite-backend-service
+  ECS_TASK_FAMILY: tinykite-backend
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        run: |
+          IMAGE_TAG=${GITHUB_SHA}
+          ECR_URL="${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}"
+          docker build -t "$ECR_URL:$IMAGE_TAG" ./backend
+          docker push "$ECR_URL:$IMAGE_TAG"
+          echo "IMAGE_URI=$ECR_URL:$IMAGE_TAG" >> $GITHUB_ENV
+
+      - name: Register new task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "${{ env.ECS_TASK_FAMILY }}" \
+            --query taskDefinition > taskdef.json
+
+          jq --arg IMAGE "$IMAGE_URI" \
+            '.containerDefinitions[0].image = $IMAGE
+            | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' \
+            taskdef.json > taskdef.rendered.json
+
+          TASK_DEF_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://taskdef.rendered.json \
+            --query "taskDefinition.taskDefinitionArn" --output text)
+
+          aws ecs update-service \
+            --cluster "${{ env.ECS_CLUSTER }}" \
+            --service "${{ env.ECS_SERVICE }}" \
+            --task-definition "$TASK_DEF_ARN"
+
+          aws ecs wait services-stable \
+            --cluster "${{ env.ECS_CLUSTER }}" \
+            --services "${{ env.ECS_SERVICE }}"
+

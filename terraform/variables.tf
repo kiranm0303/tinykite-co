@@ -85,13 +85,13 @@ variable "log_retention_days" {
 variable "github_owner" {
   type        = string
   description = "GitHub organization or user name"
-  default     = "tinykite-co"
+  default     = "kiranm0303"
 }
 
 variable "github_repo" {
   type        = string
   description = "GitHub repository name"
-  default     = "monorepo"
+  default     = "tinykite-co"
 }
 
 variable "github_branch" {
