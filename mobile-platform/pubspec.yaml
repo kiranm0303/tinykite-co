@@ -1,0 +1,9 @@
+name: mobile_platform_workspace
+description: A monorepo for TinyKite mobile platform packages.
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dev_dependencies:
+  melos: ^6.0.0

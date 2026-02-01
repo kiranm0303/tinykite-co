@@ -1,0 +1,150 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  detect-changes:
+    name: Detect Changed Apps
+    runs-on: [self-hosted, macOS, ios]
+    outputs:
+      contraction-tracker: ${{ steps.changes.outputs.contraction-tracker }}
+      period-tracker: ${{ steps.changes.outputs.period-tracker }}
+      flutter-apps: ${{ steps.changes.outputs.flutter-apps }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed files
+        id: changes
+        run: |
+          # Get the list of changed files
+          CHANGED_FILES=$(git diff --name-only origin/main...HEAD)
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          # Store all Flutter apps that changed
+          FLUTTER_APPS=""
+
+          # Check if contraction-tracker has changes
+          if echo "$CHANGED_FILES" | grep -q "^contraction-tracker/"; then
+            echo "contraction-tracker=true" >> $GITHUB_OUTPUT
+            FLUTTER_APPS="$FLUTTER_APPS contraction-tracker"
+          else
+            echo "contraction-tracker=false" >> $GITHUB_OUTPUT
+          fi
+
+          # Check if period_tracker has changes
+          if echo "$CHANGED_FILES" | grep -q "^period_tracker/"; then
+            echo "period-tracker=true" >> $GITHUB_OUTPUT
+            FLUTTER_APPS="$FLUTTER_APPS period_tracker"
+          else
+            echo "period-tracker=false" >> $GITHUB_OUTPUT
+          fi
+
+          # Output all changed Flutter apps as JSON array for matrix
+          if [ -n "$FLUTTER_APPS" ]; then
+            # Convert space-separated list to JSON array (compact format)
+            APPS_JSON=$(echo "$FLUTTER_APPS" | jq -Rc 'split(" ") | map(select(length > 0))')
+            echo "flutter-apps=$APPS_JSON" >> $GITHUB_OUTPUT
+          else
+            echo "flutter-apps=[]" >> $GITHUB_OUTPUT
+          fi
+
+  flutter-checks:
+    name: Flutter - ${{ matrix.app }}
+    runs-on: [self-hosted, macOS, ios]
+    needs: detect-changes
+    if: needs.detect-changes.outputs.flutter-apps != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJson(needs.detect-changes.outputs.flutter-apps) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH key for git dependencies
+        uses: ./.github/actions/setup-ssh-key
+        with:
+          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          known_hosts: ${{ secrets.SSH_KNOWN_HOSTS }}
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.1'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run tests with coverage
+        run: flutter test --coverage
+
+      - name: Check coverage threshold
+        run: |
+          if [ -f coverage/lcov.info ]; then
+            # Total DA lines
+            TOTAL_LINES=$(grep -E "^DA:" coverage/lcov.info | wc -l)
+            # Count DA lines whose hit count is > 0
+            COVERED_LINES=$(awk -F, '/^DA:/{if($2>0) covered++} END{print (covered+0)}' coverage/lcov.info)
+            if [ "$TOTAL_LINES" -gt 0 ]; then
+              COVERAGE=$((COVERED_LINES * 100 / TOTAL_LINES))
+              echo "Coverage: $COVERAGE%"
+              if [ "$COVERAGE" -lt 70 ]; then
+                echo "❌ Coverage is below 70% threshold"
+                exit 1
+              else
+                echo "✅ Coverage meets 70% threshold"
+              fi
+            else
+              echo "⚠️  No coverage data found, skipping threshold check"
+            fi
+          else
+            echo "⚠️  No coverage file found, skipping threshold check"
+          fi
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.app }}-coverage
+          path: ${{ matrix.app }}/coverage/
+          retention-days: 7
+
+  # This job will succeed if either checks passed or no changes detected
+  pr-ready:
+    name: PR Ready to Merge
+    runs-on: [self-hosted, macOS, ios]
+    needs: [detect-changes, flutter-checks]
+    if: always()
+    steps:
+      - name: Check if all required checks passed
+        run: |
+          # Check if any Flutter apps changed
+          if [ "${{ needs.detect-changes.outputs.flutter-apps }}" != "[]" ]; then
+            if [ "${{ needs.flutter-checks.result }}" != "success" ]; then
+              echo "❌ Flutter checks failed"
+              exit 1
+            fi
+          fi
+
+          echo "✅ All checks passed - PR is ready to merge"

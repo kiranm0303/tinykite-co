@@ -1,0 +1,19 @@
+{
+    "mcpServers": {
+        "vibe": {
+            "command": "node",
+            "args": [
+                "./packages/vibe_mcp_server/build/index.js"
+            ],
+            "env": {
+                "NODE_ENV": "production"
+            },
+            "disabled": false,
+            "autoAllow": [
+                "list_packages",
+                "list_widgets",
+                "generate_ui"
+            ]
+        }
+    }
+}

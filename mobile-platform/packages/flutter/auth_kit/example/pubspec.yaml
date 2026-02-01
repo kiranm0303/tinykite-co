@@ -1,0 +1,24 @@
+name: auth_kit_example
+description: Demonstrates usage of auth_kit.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: ">=3.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  auth_kit:
+    path: ../
+  design_system:
+    path: ../../design_system
+
+flutter:
+  uses-material-design: true
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^2.0.0

@@ -1,0 +1,294 @@
+name: Closeby CI/CD
+
+on:
+  push:
+    paths:
+      - 'closeby/**'
+      - '.github/workflows/closeby.yml'
+  pull_request:
+    paths:
+      - 'closeby/**'
+      - '.github/workflows/closeby.yml'
+
+jobs:
+  analyze-and-test:
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 30
+
+    steps:
+      - name: Install Git
+        run: |
+          if ! command -v git &> /dev/null; then
+            brew install git
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Configure Git for Flutter SDK
+        run: git config --global --add safe.directory ${FLUTTER_ROOT}
+
+      - name: Get dependencies
+        working-directory: closeby
+        run: flutter pub get
+
+      - name: Verify formatting
+        working-directory: closeby
+        run: dart format --set-exit-if-changed .
+
+      - name: Analyze code
+        working-directory: closeby
+        run: flutter analyze
+
+      - name: Run unit tests
+        working-directory: closeby
+        run: flutter test --coverage
+
+      - name: Install GPG for Codecov
+        run: |
+          if ! command -v gpg &> /dev/null; then
+            brew install gnupg
+          fi
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: closeby/coverage/lcov.info
+          flags: closeby
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  # Deploy to Firebase App Distribution after all tests pass
+  deploy-android:
+    runs-on: [self-hosted, macOS]
+    needs: [analyze-and-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+
+    env:
+      PROJECT_ID: closeby-7ffc5
+      PROJECT_NUMBER: 190058212962
+      FIREBASE_APP_ID_ANDROID: 1:190058212962:android:2d7cb647df033368a023b
+      WORKLOAD_IDENTITY_PROVIDER: "projects/190058212962/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
+      SERVICE_ACCOUNT_EMAIL: firebase-adminsdk-ffavc@closeby-7ffc5.iam.gserviceaccount.com
+
+    steps:
+      - name: Install Git
+        run: |
+          if ! command -v git &> /dev/null; then
+            brew install git
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v1
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v1
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Configure Git for Flutter SDK
+        run: git config --global --add safe.directory ${FLUTTER_ROOT}
+
+      - name: Get dependencies
+        working-directory: closeby
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: closeby
+        run: flutter build apk --release
+
+      - name: Upload to Firebase App Distribution
+        run: |
+          gcloud firebase appdistribution:distribute closeby/build/app/outputs/flutter-apk/app-release.apk \
+            --app=${{ env.FIREBASE_APP_ID_ANDROID }} \
+            --groups="friends-and-family" \
+            --release-notes="Closeby - Build ${{ github.run_number }}
+
+          Branch: ${{ github.ref_name }}
+          Commit: ${{ github.sha }}
+
+          Changes:
+          ${{ github.event.head_commit.message }}"
+
+  deploy-ios:
+    runs-on: macos-latest
+    needs: [analyze-and-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 45
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+
+    env:
+      PROJECT_ID: closeby-7ffc5
+      PROJECT_NUMBER: 190058212962
+      FIREBASE_APP_ID_IOS: 1:190058212962:ios:f7575d8744dfc35a023b
+      WORKLOAD_IDENTITY_PROVIDER: "projects/190058212962/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
+      SERVICE_ACCOUNT_EMAIL: firebase-adminsdk-ffavc@closeby-7ffc5.iam.gserviceaccount.com
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v1
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v1
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Get dependencies
+        working-directory: closeby
+        run: flutter pub get
+
+      - name: Build iOS IPA
+        working-directory: closeby
+        run: |
+          flutter build ios --release --no-codesign
+          cd build/ios/iphoneos
+          mkdir Payload
+          cp -r Runner.app Payload/
+          zip -r closeby.ipa Payload
+
+      - name: Upload to Firebase App Distribution
+        run: |
+          gcloud firebase appdistribution:distribute closeby/build/ios/iphoneos/closeby.ipa \
+            --app=${{ env.FIREBASE_APP_ID_IOS }} \
+            --groups="friends-and-family" \
+            --release-notes="Closeby - Build ${{ github.run_number }}
+
+          Branch: ${{ github.ref_name }}
+          Commit: ${{ github.sha }}
+
+          Changes:
+          ${{ github.event.head_commit.message }}"
+
+  # Build artifacts for manual distribution (always runs)
+  build-apk:
+    runs-on: [self-hosted, macOS]
+    needs: [analyze-and-test]
+    timeout-minutes: 30
+
+    steps:
+      - name: Install Git
+        run: |
+          if ! command -v git &> /dev/null; then
+            brew install git
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Configure Git for Flutter SDK
+        run: git config --global --add safe.directory ${FLUTTER_ROOT}
+
+      - name: Get dependencies
+        working-directory: closeby
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: closeby
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: closeby-apk
+          path: closeby/build/app/outputs/flutter-apk/app-release.apk
+
+  build-ios:
+    runs-on: macos-latest
+    needs: [analyze-and-test]
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Get dependencies
+        working-directory: closeby
+        run: flutter pub get
+
+      - name: Build iOS (no codesign)
+        working-directory: closeby
+        run: flutter build ios --release --no-codesign
+
+      - name: Create IPA
+        working-directory: closeby/build/ios/iphoneos
+        run: |
+          mkdir Payload
+          cp -r Runner.app Payload/
+          zip -r closeby.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: closeby-ipa
+          path: closeby/build/ios/iphoneos/closeby.ipa

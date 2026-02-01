@@ -1,0 +1,23 @@
+name: mobile_platform
+repository: https://github.com/tinykite-co/mobile-platform
+
+packages:
+  - packages/flutter/**
+
+command:
+  version:
+    # Generate commit message for version bump
+    message: |
+      chore(release): publish packages
+
+      {new_package_versions}
+    # Update CHANGELOG.md
+    changelog: true
+    # Create git tags
+    gitTagVersion: true
+    # Allow versioning on main branch
+    allowDependents: true
+    # Link to commits in changelog
+    linkToCommits: true
+    # Update pubspec.yaml
+    updatePubspec: true

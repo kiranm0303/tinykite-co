@@ -1,0 +1,38 @@
+# Explanation of the E2E Integration-Test Setup
+
+## What the script `run_e2e_video.sh` does
+1. **Validate environment** – checks that required variables (`ANDROID_SDK_ROOT`, `FLUTTER_ROOT`, etc.) are set.
+2. **Start the Android emulator** – launches the AVD in headless mode.
+3. **Clean & fetch dependencies** – runs `flutter clean` and `flutter pub get` to ensure a fresh build.
+4. **Build the app** – `flutter build apk` (or iOS build) creates the binary.
+5. **Install on the device** – `flutter install` puts the app on the running emulator.
+6. **Start screen recording** – `adb shell screenrecord /sdcard/e2e_test.mp4 &` runs in the background.
+7. **Run the integration-test driver** – `flutter drive --target=integration_test_driver/integration_test.dart` executes the automated UI flow.
+8. **Stop recording** – kills the `screenrecord` process once the driver finishes.
+9. **Pull the video** – `adb pull /sdcard/e2e_test.mp4 e2e_videos/` copies the MP4 to the repo.
+10. **Optional cleanup** – zips artefacts for easy sharing.
+
+## What the driver `integration_test.dart` tests
+- Launches the app and waits for the home screen.
+- Navigates to the Contraction Tracker screen.
+- Uses mock data from `test/mocks.dart` to simulate a series of contractions.
+- Triggers the 5‑1‑1 rule logic and asserts that the "5‑1‑1 Rule Met" dialog appears.
+- Takes screenshots at key checkpoints (these are also visible in the recorded video).
+
+## Common pitfalls & fixes
+- **Emulator not starting** – verify AVD name and that `ANDROID_SDK_ROOT` is exported.
+- **`adb` not found** – add `$ANDROID_SDK_ROOT/platform-tools` to `PATH`.
+- **Zero‑length video** – insert a short `sleep` after starting `screenrecord` to avoid a race condition.
+- **Test hangs** – UI element identifiers may have changed; update selectors in the driver.
+- **iOS build failures** – requires macOS with Xcode; run Android branch on non‑mac machines.
+
+## How to run it locally
+```bash
+cd /Users/user/Documents/flutter_basic_app/flutter_application_1
+chmod +x run_e2e_video.sh   # one‑time step
+./run_e2e_video.sh
+```
+The resulting video will be at `e2e_videos/e2e_test.mp4` – attach this file when sharing the test results.
+
+---
+Feel free to copy‑paste this text into the team chat; the same content is saved in this file for reference.

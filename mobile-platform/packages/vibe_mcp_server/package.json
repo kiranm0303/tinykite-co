@@ -1,0 +1,21 @@
+{
+    "name": "vibe-mcp-server",
+    "version": "0.1.0",
+    "description": "MCP Server for Vibe Coding",
+    "main": "build/index.js",
+    "scripts": {
+        "build": "tsc",
+        "start": "node build/index.js",
+        "dev": "ts-node src/index.ts"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.0.1",
+        "zod": "^3.22.0",
+        "dotenv": "^16.3.0"
+    },
+    "devDependencies": {
+        "typescript": "^5.3.0",
+        "ts-node": "^10.9.0",
+        "@types/node": "^20.10.0"
+    }
+}

@@ -1,0 +1,39 @@
+AWS ECS Fargate Architecture (eu-west-2)
+=======================================
+
++-------------------+       +--------------------+       +--------------------+
+|   Developer       |       |   GitHub Repo      |       |  GitHub Actions    |
+|  (git push)       +------->+  (source code)     +------->+  CI/CD pipeline    |
++-------------------+       +--------------------+       +---------+----------+
+                                                                   |
+                                                                   | build & push
+                                                                   v
+                                                         +---------+----------+
+                                                         |   AWS ECR         |
+                                                         |  (Docker images)  |
+                                                         +---------+----------+
+
+                       +-----------------------------------------------------+
+                       |                    AWS VPC (eu-west-2)             |
+                       |                                                     |
+                       |  +---------------------+     +-------------------+  |
+Internet <------------>|  | Public Subnet (AZ1) |     | Public Subnet (AZ2)|  |
+                       |  |  - ALB              |     |  - ALB             |  |
+                       |  |  - NAT GW           |     |  - NAT GW          |  |
+                       |  +----------+----------+     +----------+---------+  |
+                       |             |                           |            |
+                       |             | incoming HTTP/HTTPS      |            |
+                       |             v                           v            |
+                       |  +-----------------------------------------------+   |
+                       |  |          ECS Service (Fargate)                |   |
+                       |  |          (Private Subnets - AZ1/AZ2)           |   |
+                       |  +------------------+----------------------------+   |
+                       |                     |                                |
+                       |                     v                                |
+                       |             CloudWatch Logs                          |
+                       +-----------------------------------------------------+
+
+Notes:
+- ALB is public; ECS tasks run in private subnets.
+- NAT gateways provide outbound internet access for tasks.
+- ECR stores container images built by GitHub Actions.

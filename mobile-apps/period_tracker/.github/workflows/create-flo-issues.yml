@@ -1,0 +1,37 @@
+name: Create Flo MVP issues
+
+on:
+  workflow_dispatch:   # <-- allows manual run
+
+permissions:
+  contents: read
+  issues: write        # <-- required to create issues
+
+jobs:
+  create_issues:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install GitHub CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gh
+
+      - name: Create issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Creating issues..."
+
+          gh issue create \
+            --title "EPIC: Period Tracking" \
+            --body "This epic contains user stories for period tracking."
+
+          gh issue create \
+            --title "E1-S1: Edit period start date" \
+            --body "As a user, I want to edit my period start date so predictions improve."
+
+          echo "Done!"

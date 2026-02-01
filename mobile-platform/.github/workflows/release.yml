@@ -1,0 +1,53 @@
+on:
+  push:
+    branches:
+      - main
+
+name: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Melos
+        run: dart pub global activate melos
+
+      - name: Configure Git User
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Version and Tag
+        run: |
+          melos version --yes --no-git-tag-version --changelog
+          
+          if [ -n "$(git status --porcelain)" ]; then
+            git add .
+            git commit -m "chore(release): publish packages"
+            
+            # Generate tags manually or let melos do it if we remove --no-git-tag-version
+            # But melos version with git tag tries to push immediately or fails if no changes
+            # Let's try standard melos version command which does everything
+          fi
+
+      - name: Run Melos Version (Real)
+        # We run this to actually do the tagging and committing if there are changes
+        # The previous step was just to check. Let's simplify.
+        run: |
+          # Melos version will exit 0 even if no changes, but won't commit/tag if nothing changed
+          melos version --yes --changelog --git-tag-version
+          
+          # Push tags and commits
+          git push --follow-tags

@@ -1,0 +1,52 @@
+name: 'Setup SSH Key for Git Dependencies'
+description: 'Configures SSH key for accessing private git repositories in CI'
+
+inputs:
+  ssh_private_key:
+    description: 'SSH private key for accessing git repositories'
+    required: true
+  known_hosts:
+    description: 'Known hosts entry for the git server (optional)'
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup SSH key
+      shell: bash
+      run: |
+        # Create .ssh directory if it doesn't exist
+        mkdir -p ~/.ssh
+        chmod 700 ~/.ssh
+        
+        # Write the private key to a file
+        echo "${{ inputs.ssh_private_key }}" > ~/.ssh/id_rsa
+        chmod 600 ~/.ssh/id_rsa
+        
+        # Add known hosts if provided
+        if [ -n "${{ inputs.known_hosts }}" ]; then
+          echo "${{ inputs.known_hosts }}" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+        else
+          # Default: Add GitHub to known hosts
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null || true
+          chmod 644 ~/.ssh/known_hosts
+        fi
+        
+        # Start SSH agent and add the key
+        eval "$(ssh-agent -s)"
+        ssh-add ~/.ssh/id_rsa
+        
+        # Test SSH connection (optional, can be removed if not needed)
+        echo "SSH key configured successfully"
+        
+    - name: Configure Git to use SSH
+      shell: bash
+      run: |
+        # Configure git to use SSH for all git operations
+        git config --global url."git@github.com:".insteadOf "https://github.com/"
+        git config --global url."git@gitlab.com:".insteadOf "https://gitlab.com/"
+        
+        echo "Git configured to use SSH for repository access"
+
